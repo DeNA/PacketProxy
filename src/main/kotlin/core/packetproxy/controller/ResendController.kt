@@ -25,7 +25,9 @@ import packetproxy.DuplexFactory
 import packetproxy.DuplexManager
 import packetproxy.EncoderManager
 import packetproxy.common.I18nString
+import packetproxy.common.UniqueID
 import packetproxy.encode.EncodeHTTPBase
+import packetproxy.gui.ResendBatchService
 import packetproxy.http.Http
 import packetproxy.model.OneShotPacket
 import packetproxy.model.Packet
@@ -84,9 +86,24 @@ class ResendController private constructor() {
     override fun doInBackground(): Any? {
       try {
         val onReceived = Consumer<OneShotPacket> { publish(it) }
+        val batchId =
+          if (oneshot != null && count > 1) {
+            UniqueID.getInstance().createId().also {
+              ResendBatchService.getInstance().registerPendingBatch(it, oneshot.id, count)
+            }
+          } else {
+            0L
+          }
         val list =
           if (oneshot != null && count > 0) {
-            List(count) { DataToBeSend(oneshot, onReceived) }
+            List(count) {
+              val sendOneshot = oneshot.clone() as OneShotPacket
+              if (batchId != 0L) {
+                sendOneshot.resendBatchId = batchId
+                sendOneshot.resendSourceId = oneshot.id
+              }
+              DataToBeSend(sendOneshot, onReceived)
+            }
           } else if (!oneshots.isNullOrEmpty()) {
             oneshots.map { DataToBeSend(it, onReceived) }
           } else {
