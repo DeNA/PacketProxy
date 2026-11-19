@@ -19,8 +19,11 @@ import static packetproxy.util.Logging.errWithStackTrace;
 import static packetproxy.util.Logging.log;
 
 import java.net.InetSocketAddress;
+import java.util.AbstractMap;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import packetproxy.common.Endpoint;
 import packetproxy.common.UDPServerSocket;
@@ -33,6 +36,7 @@ public class ProxyUDPForward extends Proxy {
 	private ListenPort listen_info;
 	private UDPServerSocket listen_socket;
 	private final Map<InetSocketAddress, ActiveConnection> activeConnections = new LinkedHashMap<>();
+	private final Object connectionsLock = new Object();
 	private volatile boolean closed = false;
 
 	private static class ActiveConnection {
@@ -71,9 +75,7 @@ public class ProxyUDPForward extends Proxy {
 					duplex.start();
 					int duplexHash = DuplexManager.getInstance().registerDuplex(duplex);
 
-					closeConnectionIfExists(clientAddr);
-					activeConnections.put(clientAddr, new ActiveConnection(duplex, server_endpoint, duplexHash));
-					evictIfOverLimit();
+					registerConnection(clientAddr, new ActiveConnection(duplex, server_endpoint, duplexHash));
 				} catch (Exception e) {
 
 					if (!closed) {
@@ -90,29 +92,47 @@ public class ProxyUDPForward extends Proxy {
 	}
 
 	public void close() throws Exception {
-		closed = true;
+		synchronized (connectionsLock) {
+			closed = true;
+		}
 		closeAllConnections();
 		listen_socket.close();
 	}
 
-	private void evictIfOverLimit() {
-		while (activeConnections.size() > MAX_ACTIVE_CONNECTIONS) {
-			Iterator<Map.Entry<InetSocketAddress, ActiveConnection>> i = activeConnections.entrySet().iterator();
-			if (!i.hasNext()) {
+	/**
+	 * activeConnections は accept ループのスレッドと close() を呼ぶスレッドの両方から触るので、
+	 * connectionsLock の中でだけ読み書きする。接続を閉じる処理は時間がかかりうるため、閉じる対象をロックの中で取り出し、ロックの外で閉じる。
+	 */
+	private void registerConnection(InetSocketAddress clientAddr, ActiveConnection connection) {
+		List<Map.Entry<InetSocketAddress, ActiveConnection>> toClose = new ArrayList<>();
+		synchronized (connectionsLock) {
+			if (closed) {
 
-				return;
+				// close() が先に走っていたら、登録せずに閉じる（closeAllConnections の後に残らないように）
+				toClose.add(new AbstractMap.SimpleEntry<>(clientAddr, connection));
+			} else {
+
+				ActiveConnection oldConnection = activeConnections.remove(clientAddr);
+				if (oldConnection != null) {
+
+					toClose.add(new AbstractMap.SimpleEntry<>(clientAddr, oldConnection));
+				}
+				activeConnections.put(clientAddr, connection);
+				Iterator<Map.Entry<InetSocketAddress, ActiveConnection>> i = activeConnections.entrySet().iterator();
+				while (activeConnections.size() > MAX_ACTIVE_CONNECTIONS && i.hasNext()) {
+					Map.Entry<InetSocketAddress, ActiveConnection> oldest = i.next();
+					toClose.add(new AbstractMap.SimpleEntry<>(oldest.getKey(), oldest.getValue()));
+					i.remove();
+				}
 			}
-			Map.Entry<InetSocketAddress, ActiveConnection> oldest = i.next();
-			i.remove();
-			closeConnection(oldest.getKey(), oldest.getValue());
 		}
+		closeConnections(toClose);
 	}
 
-	private void closeConnectionIfExists(InetSocketAddress clientAddr) {
-		ActiveConnection oldConnection = activeConnections.remove(clientAddr);
-		if (oldConnection != null) {
+	private void closeConnections(List<Map.Entry<InetSocketAddress, ActiveConnection>> connections) {
+		for (Map.Entry<InetSocketAddress, ActiveConnection> entry : connections) {
 
-			closeConnection(clientAddr, oldConnection);
+			closeConnection(entry.getKey(), entry.getValue());
 		}
 	}
 
@@ -148,10 +168,11 @@ public class ProxyUDPForward extends Proxy {
 	}
 
 	private void closeAllConnections() {
-		for (Map.Entry<InetSocketAddress, ActiveConnection> entry : activeConnections.entrySet()) {
-
-			closeConnection(entry.getKey(), entry.getValue());
+		List<Map.Entry<InetSocketAddress, ActiveConnection>> toClose;
+		synchronized (connectionsLock) {
+			toClose = new ArrayList<>(activeConnections.entrySet());
+			activeConnections.clear();
 		}
-		activeConnections.clear();
+		closeConnections(toClose);
 	}
 }
