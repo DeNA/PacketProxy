@@ -58,6 +58,9 @@ object Logging {
 
   @JvmStatic fun createLogPanel(): JComponent = guiLog.createPanel()
 
+  /** MCP get_logs など、GUI ログタブに出た本文をそのまま読むとき用 */
+  @JvmStatic fun getLogText(): String = guiLog.getLogText()
+
   @JvmStatic
   fun init(isGulp: Boolean) {
     this.isGulp = isGulp
