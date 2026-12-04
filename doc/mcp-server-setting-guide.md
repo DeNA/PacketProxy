@@ -1,256 +1,116 @@
-# PacketProxy MCP サーバー設定ガイド
+# PacketProxy MCP サーバーの使い方
 
 ## 概要
 
-このガイドでは、PacketProxy MCP サーバーをClaude Desktopから使用するための設定方法を説明します。
+MCP サーバーの拡張を有効にすると、Claude Desktop・Claude Code などの MCP クライアントから、PacketProxy の履歴を読む・パケットを再送する・設定を読み書きする、といった操作ができます。
+AI エージェントに脆弱性診断の作業を手伝わせるときに、GUI を人が操作しなくても済むようにするためのものです。
 
-**🔄 HTTP ベースアプローチ**: このガイドではHTTPベースのMCP接続を使用し、PacketProxy GUI内のMCPサーバーを直接利用します。これによりPythonの依存関係問題を回避できます。
+MCP クライアントは、同梱のブリッジ `scripts/mcp-http-bridge.js` を通して PacketProxy につなぎます。
+ブリッジは、MCP クライアントから標準入出力で受けた要求を、PacketProxy の `http://localhost:8765/mcp` へ送ります。
 
-## 前提条件
+使えるツールとそのパラメータは [MCP サーバーのツール一覧](mcp-server-tools.md) にあります。
 
-- PacketProxy がビルド済み (`./gradlew build` 実行済み)
-- Claude Desktop がインストール済み
-- Node.js がインストール済み (npxコマンド用)
-- Java 17以降がインストール済み
+## 必要なもの
 
-## 設定手順
+- PacketProxy
+- Node.js 14 以降（ブリッジを動かすため。npm のパッケージは要りません）
+- MCP クライアント（Claude Desktop・Claude Code など）
 
-### 1. PacketProxy GUIの起動とMCPサーバーの有効化
+## 設定
 
-まず PacketProxy GUI を起動し、MCP サーバーを有効にします：
+PacketProxy を起動してから、次の順に進めます。
 
-```bash
-# PacketProxyを起動
-java -jar build/libs/PacketProxy.jar
-```
+1. Options タブの Extensions の表で、MCP Server の行の Enabled にチェックを入れます。
+2. Extensions タブに MCP Server のタブが現れるので、開いて Start Server を押します。
+3. Options タブの Import/Export configs (Experimental) で、Enabled にチェックを入れます。
+4. 同じ欄の AccessToken に出た文字列を控えます。
 
-GUI起動後：
-1. **Options** → **Extensions** を選択
-2. **MCP Server** を選択  
-3. **Enable** にチェックを入れる
-4. **Start Server** ボタンをクリック
+AccessToken は、すべてのツールの呼び出しで確かめられます。
+`get_config`・`update_config`・`restore_config` は Import/Export configs の機能を使うので、Enabled を外すと動きません。
 
-ログに以下が表示されることを確認：
+続けて、使う MCP クライアントにブリッジを登録します。
 
-```
-MCP Server started
-HTTP endpoint available at http://localhost:8765/mcp
-```
+### Claude Desktop
 
-### 2. アクセストークンの取得
-
-PacketProxy GUIでアクセストークンを有効化し、トークンを取得します：
-
-1. **Options** → **Setting** を選択
-2. **Import/Export configs** セクションで **Enable** にチェックを入れる
-3. 表示されたアクセストークンをコピーしておく
-
-### 3. Claude Desktop設定ファイルの編集
-
-Claude Desktopの設定ファイルを編集します：
-
-```bash
-# 設定ファイルの場所
-open ~/Library/Application\ Support/Claude/claude_desktop_config.json
-```
-
-以下の内容を追加してください（`your_access_token_here`の部分を手順2で取得したアクセストークンに置き換えてください）：
+設定ファイル `~/Library/Application Support/Claude/claude_desktop_config.json`（macOS の場合）の `mcpServers` に、次のように足します。
+`/path/to/PacketProxy` は手元のリポジトリの場所に、`<アクセストークン>` は控えた AccessToken に置き換えます。
 
 ```json
 {
-    "mcpServers": {
-        "packetproxy": {
-            "command": "node",
-            "args": [
-                "/Users/kakira/PacketProxy/scripts/mcp-http-bridge.js"
-            ],
-            "env": {
-                "PACKETPROXY_ACCESS_TOKEN": "your_access_token_here"
-            }
-        }
+  "mcpServers": {
+    "packetproxy": {
+      "command": "node",
+      "args": ["/path/to/PacketProxy/scripts/mcp-http-bridge.js"],
+      "env": {
+        "PACKETPROXY_ACCESS_TOKEN": "<アクセストークン>"
+      }
     }
+  }
 }
 ```
 
-**既存の設定がある場合の例：**
+保存したら、Claude Desktop を終了して起動し直します。
 
-```json
-{
-    "mcpServers": {
-        "filesystem": {
-            "command": "npx",
-            "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/directory"]
-        },
-        "packetproxy": {
-            "command": "node",
-            "args": [
-                "/Users/kakira/PacketProxy/scripts/mcp-http-bridge.js"
-            ],
-            "env": {
-                "PACKETPROXY_ACCESS_TOKEN": "your_access_token_here"
-            }
-        }
-    }
-}
-```
+### Claude Code
 
-### 4. Claude Desktopの再起動
-
-設定を反映するためにClaude Desktopを完全に終了して再起動してください：
-
-1. Claude Desktop → Quit Claude
-2. Claude Desktopを再起動
-
-## 使用方法
-
-### PacketProxyとClaude Desktopの連携テスト
-
-**前提条件：**
-1. PacketProxy GUIが起動している
-2. MCP Serverが有効化され、起動している
-3. Claude Desktopが再起動済み
-
-Claude Desktopで新しい会話を開始し、以下を試してください：
-
-```
-PacketProxyのツールを使って、利用可能な機能を教えてください
-```
-
-**期待される応答：**
-- `get_history`: パケット履歴の取得
-- `get_configs`: 設定情報の取得  
-- `get_packet_detail`: パケット詳細情報の取得
-
-### 実際のPacketProxy操作
-
-PacketProxyでトラフィックをキャプチャした後、Claude Desktopから操作できます：
-
-```
-PacketProxyからパケット履歴を5件取得してください
-```
-
-```
-PacketProxyの設定情報を確認してください
-```
-
-```
-パケットID 1の詳細を取得してください
-```
-
-## トラブルシューティング
-
-### 設定確認
-
-**1. 設定ファイルの確認**
+次のコマンドで登録します。
 
 ```bash
-cat "/Users/kakira/Library/Application Support/Claude/claude_desktop_config.json"
-# packetproxyの設定にnpxと@modelcontextprotocol/server-fetchが含まれていることを確認
+claude mcp add --env PACKETPROXY_ACCESS_TOKEN=<アクセストークン> packetproxy \
+  -- node /path/to/PacketProxy/scripts/mcp-http-bridge.js
 ```
 
-**2. PacketProxyのHTTPエンドポイント確認**
+## 動いたかを確かめる
+
+MCP クライアントで次のように頼み、パケットの一覧が返れば使えています。
+
+```text
+PacketProxy の履歴を5件取得してください
+```
+
+MCP クライアントを通さずに PacketProxy 側だけを確かめるときは、ツールの一覧を取ります。
 
 ```bash
-# PacketProxy GUIでMCPサーバーが起動している場合
 curl -X POST http://localhost:8765/mcp \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc": "2.0", "method": "tools/list", "id": 1}'
 ```
 
-**3. Node.jsとnpxの確認**
+`get_history` などのツール名が並んだ JSON が返れば、PacketProxy 側は動いています。
+
+## ブリッジの環境変数
+
+| 名前 | 意味 |
+| --- | --- |
+| `PACKETPROXY_ACCESS_TOKEN` | AccessToken。ツールの呼び出しに自動で付けます。設定しないときは、呼び出しのたびに `access_token` パラメータで渡します。 |
+| `MCP_DEBUG` | `true` にすると、ブリッジの動きを標準エラー出力に書きます。 |
+
+ブリッジは同時に1つしか起動できません。
+2つ目を起動すると `Another instance is already running` と出て終わります。
+
+## うまく動かないとき
+
+### ツールが1つも出てこない
+
+- MCP Server のタブで Start Server を押したかを確かめます。押すと、タブのログに `MCP Server started` と出ます。
+- MCP クライアントの設定で、ブリッジのパスが正しいかを確かめます。
+- 設定を変えたあと、MCP クライアントを起動し直したかを確かめます。
+
+### `Invalid access token` と返る
+
+ブリッジに渡した AccessToken が、PacketProxy のものと違います。
+Import/Export configs の AccessToken を控え直し、`PACKETPROXY_ACCESS_TOKEN` を書き換えます。
+Regenerate を押すと AccessToken は作り直されるので、押したあとも書き換えが要ります。
+
+### `Access token not configured` と返る
+
+Import/Export configs の Enabled にチェックが入っていません。
+
+### `ECONNREFUSED` と返る
+
+ブリッジが PacketProxy の MCP サーバーにつながっていません。
+Start Server を押したか、ポート 8765 をほかのプログラムが使っていないかを確かめます。
 
 ```bash
-node --version
-npx --version
-# 両方のコマンドがバージョンを返すことを確認
-```
-
-### よくある問題と対処法
-
-**1. Claude Desktopでツールが認識されない**
-- Claude Desktopを完全に再起動
-- 設定ファイルのJSON構文を確認
-- PacketProxy GUIでMCPサーバーが起動していることを確認
-
-**2. HTTP接続エラー**
-
-```bash
-# PacketProxyのHTTPエンドポイントが応答するか確認
-curl -v http://localhost:8765/mcp
-
-# ポート8765が使用中か確認
 lsof -i :8765
 ```
-
-**3. Node.jsブリッジのテスト**
-
-```bash
-# ブリッジが正常に動作するかテスト
-echo '{"jsonrpc": "2.0", "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "test", "version": "1.0"}}, "id": 0}' | node /Users/kakira/PacketProxy/scripts/mcp-http-bridge.js
-```
-
-**4. PacketProxy JARファイルが見つからない**
-
-```bash
-# ビルドを実行
-cd /Users/kakira/PacketProxy
-./gradlew build
-
-# JARファイルの存在確認
-ls -la build/libs/PacketProxy.jar
-```
-
-## 利用可能なツール
-
-### `get_history`
-
-PacketProxyのパケット履歴を取得します。
-
-**パラメータ：**
-- `limit` (integer, optional): 取得するパケット数 (デフォルト: 100)
-- `offset` (integer, optional): オフセット (デフォルト: 0)
-
-**使用例：**
-
-```
-最新のパケット履歴を5件取得してください
-```
-
-### `get_configs`
-
-PacketProxyの設定情報を取得します。
-
-**パラメータ：**
-- `categories` (array, optional): 取得する設定カテゴリ
-
-**使用例：**
-
-```
-PacketProxyの現在の設定を確認してください
-```
-
-### `get_packet_detail`
-
-特定のパケットの詳細情報を取得します。
-
-**パラメータ：**
-- `packet_id` (integer, required): パケットID
-- `include_body` (boolean, optional): ボディを含めるか (デフォルト: false)
-- `include_pair` (boolean, optional): ペアパケットを含めるか (デフォルト: false)
-
-**使用例：**
-
-```
-パケットID 123の詳細情報を取得してください
-```
-
-## サポート
-
-問題が発生した場合は、以下を確認してください：
-
-1. PacketProxyのビルドが成功していること
-2. Claude Desktopの設定ファイルが正しい形式であること
-3. スクリプトファイルに実行権限があること
-4. Python3が正常に動作すること
-
-詳細な技術仕様については `doc/mcp-server-spec.md` を参照してください。
