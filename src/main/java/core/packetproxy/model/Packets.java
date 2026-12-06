@@ -24,7 +24,11 @@ import com.j256.ormlite.dao.Dao;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.beans.PropertyChangeSupport;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import javax.swing.JOptionPane;
@@ -71,6 +75,7 @@ public class Packets implements PropertyChangeListener {
 		dao = database.createTable(Packet.class);
 		if (restore) {
 
+			addMissingColumns();
 			if (!isLatestVersion()) {
 
 				RecreateTable();
@@ -221,20 +226,8 @@ public class Packets implements PropertyChangeListener {
 				case RECONNECT :
 					database = Database.getInstance();
 					dao = database.createTable(Packet.class);
-					// ファイル読み込み時にpacketsテーブルの中にcolorカラムがなかったら追加する
-					String result = dao.queryRaw("SELECT sql FROM sqlite_master WHERE name='packets'")
-							.getFirstResult()[0];
-					if (!result.contains("`color` VARCHAR")) {
-
-						dao.executeRaw("ALTER TABLE `packets` ADD COLUMN color VARCHAR");
-					}
-					// job_idカラムとtemporary_idカラムも追加する
-					if (!result.contains("`job_id` VARCHAR")) {
-						dao.executeRaw("ALTER TABLE `packets` ADD COLUMN job_id VARCHAR");
-					}
-					if (!result.contains("`temporary_id` VARCHAR")) {
-						dao.executeRaw("ALTER TABLE `packets` ADD COLUMN temporary_id VARCHAR");
-					}
+					// ファイル読み込み時に、あとから足した列が無ければ追加する
+					addMissingColumns();
 					firePropertyChange(message);
 					break;
 				case RECREATE :
@@ -250,11 +243,52 @@ public class Packets implements PropertyChangeListener {
 		}
 	}
 
+	/** 最新の packets テーブルの列と型（並びは CREATE TABLE の順） */
+	private static final Map<String, String> LATEST_COLUMNS = new LinkedHashMap<>();
+
+	static {
+		String[][] columns = {{"id", "INTEGER"}, {"direction", "VARCHAR"}, {"decoded_data", "BLOB"},
+				{"modified_data", "BLOB"}, {"sent_data", "BLOB"}, {"received_data", "BLOB"}, {"listen_port", "INTEGER"},
+				{"client_ip", "VARCHAR"}, {"client_port", "INTEGER"}, {"server_ip", "VARCHAR"},
+				{"server_name", "VARCHAR"}, {"server_port", "INTEGER"}, {"use_ssl", "BOOLEAN"},
+				{"content_type", "VARCHAR"}, {"encoder_name", "VARCHAR"}, {"alpn", "VARCHAR"}, {"modified", "BOOLEAN"},
+				{"resend", "BOOLEAN"}, {"date", "BIGINT"}, {"conn", "INTEGER"}, {"group", "BIGINT"},
+				{"color", "VARCHAR"}, {"job_id", "VARCHAR"}, {"temporary_id", "VARCHAR"}};
+		for (String[] column : columns) {
+
+			LATEST_COLUMNS.put(column[0], column[1]);
+		}
+	}
+
+	/** あとから足した列（ALTER TABLE で追加できるもの） */
+	private static final String[] ADDABLE_COLUMNS = {"color", "job_id", "temporary_id"};
+
+	/** packets テーブルの今の列名と型を、PRAGMA table_info で取る */
+	private Map<String, String> currentColumns() throws Exception {
+		Map<String, String> columns = new LinkedHashMap<>();
+		for (String[] row : dao.queryRaw("PRAGMA table_info(`packets`)").getResults()) {
+
+			// row: cid, name, type, notnull, dflt_value, pk
+			columns.put(row[1], row[2]);
+		}
+		return columns;
+	}
+
+	/** あとから足した列が無ければ追加する。CREATE 文の文字列ではなく列の有無で判定するので、何度呼んでも同じ結果になる */
+	private void addMissingColumns() throws Exception {
+		Set<String> existing = new HashSet<>(currentColumns().keySet());
+		for (String column : ADDABLE_COLUMNS) {
+
+			if (!existing.contains(column)) {
+
+				dao.executeRaw("ALTER TABLE `packets` ADD COLUMN `" + column + "` " + LATEST_COLUMNS.get(column));
+			}
+		}
+	}
+
+	/** 列の名前と型が最新と同じか。ALTER TABLE で足した列は CREATE 文の文字列が変わるので、文字列では比べない */
 	private boolean isLatestVersion() throws Exception {
-		String result = dao.queryRaw("SELECT sql FROM sqlite_master WHERE name='packets'").getFirstResult()[0];
-		// Logging.log(result);
-		return result.equals(
-				"CREATE TABLE `packets` (`id` INTEGER PRIMARY KEY AUTOINCREMENT , `direction` VARCHAR , `decoded_data` BLOB , `modified_data` BLOB , `sent_data` BLOB , `received_data` BLOB , `listen_port` INTEGER , `client_ip` VARCHAR , `client_port` INTEGER , `server_ip` VARCHAR , `server_name` VARCHAR , `server_port` INTEGER , `use_ssl` BOOLEAN , `content_type` VARCHAR , `encoder_name` VARCHAR , `alpn` VARCHAR , `modified` BOOLEAN , `resend` BOOLEAN , `date` BIGINT , `conn` INTEGER , `group` BIGINT , `color` VARCHAR , `job_id` VARCHAR , `temporary_id` VARCHAR )");
+		return currentColumns().equals(LATEST_COLUMNS);
 	}
 
 	private void RecreateTable() throws Exception {
