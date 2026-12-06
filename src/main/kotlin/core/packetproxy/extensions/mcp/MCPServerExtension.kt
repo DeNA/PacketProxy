@@ -22,6 +22,7 @@ import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
@@ -111,7 +112,8 @@ class MCPServerExtension : Extension {
       server = MCPServer { message -> addLog(message) }
 
       // Start HTTP server for MCP
-      val httpServer = HttpServer.create(InetSocketAddress(HTTP_PORT), 0)
+      val httpServer =
+        HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), HTTP_PORT), 0)
       this.httpServer = httpServer
       httpServer.createContext("/mcp", MCPHttpHandler())
       httpServer.executor = null // creates a default executor
@@ -209,23 +211,12 @@ class MCPServerExtension : Extension {
     override fun handle(exchange: HttpExchange) {
       addLog("Received HTTP request: " + exchange.requestMethod + " " + exchange.requestURI)
 
-      // Enable CORS
-      exchange.responseHeaders.add("Access-Control-Allow-Origin", "*")
-      exchange.responseHeaders.add("Access-Control-Allow-Methods", "POST, OPTIONS")
-      exchange.responseHeaders.add("Access-Control-Allow-Headers", "Content-Type")
-
-      if ("OPTIONS" == exchange.requestMethod) {
-        exchange.sendResponseHeaders(200, 0)
-        exchange.responseBody.close()
-        return
-      }
-
-      if ("POST" != exchange.requestMethod) {
-        val response = "Only POST method is supported"
-        exchange.sendResponseHeaders(405, response.length.toLong())
-        val os: OutputStream = exchange.responseBody
-        os.write(response.toByteArray(Charset.defaultCharset()))
-        os.close()
+      // ブラウザで開いたページから呼ばれないよう、CORS を許さず、
+      // Origin 付きの要求と localhost 以外の Host（DNS rebinding）を断る
+      val rejection = rejectReason(exchange)
+      if (rejection != null) {
+        addLog("Rejected HTTP request: " + rejection.second)
+        sendPlain(exchange, rejection.first, rejection.second)
         return
       }
 
@@ -280,5 +271,62 @@ class MCPServerExtension : Extension {
 
   companion object {
     private const val HTTP_PORT = 8765
+    private val ALLOWED_HOSTS = setOf("localhost", "127.0.0.1", "[::1]")
+
+    /** 断る要求なら HTTP ステータスと理由を返す。受け付ける要求なら null */
+    internal fun rejectReason(
+      method: String,
+      host: String?,
+      origin: String?,
+      contentType: String?,
+    ): Pair<Int, String>? {
+      if ("POST" != method) {
+        return Pair(405, "Only POST method is supported")
+      }
+
+      if (origin != null) {
+        return Pair(403, "Requests with an Origin header are not allowed")
+      }
+
+      val hostName = host?.trim()?.lowercase()?.let { stripPort(it) }
+      if (hostName == null || hostName !in ALLOWED_HOSTS) {
+        return Pair(403, "Host must be localhost")
+      }
+
+      val mediaType = contentType?.substringBefore(';')?.trim()?.lowercase()
+      if (mediaType != "application/json") {
+        return Pair(415, "Content-Type must be application/json")
+      }
+
+      return null
+    }
+
+    private fun stripPort(host: String): String {
+      if (host.startsWith("[")) {
+        val end = host.indexOf(']')
+        return if (end < 0) host else host.substring(0, end + 1)
+      }
+
+      return host.substringBefore(':')
+    }
+
+    private fun rejectReason(exchange: HttpExchange): Pair<Int, String>? {
+      val headers = exchange.requestHeaders
+
+      return rejectReason(
+        exchange.requestMethod,
+        headers.getFirst("Host"),
+        headers.getFirst("Origin"),
+        headers.getFirst("Content-Type"),
+      )
+    }
+
+    private fun sendPlain(exchange: HttpExchange, status: Int, message: String) {
+      val bytes = message.toByteArray(StandardCharsets.UTF_8)
+      exchange.sendResponseHeaders(status, bytes.size.toLong())
+      val os: OutputStream = exchange.responseBody
+      os.write(bytes)
+      os.close()
+    }
   }
 }

@@ -26,6 +26,7 @@ PacketProxy を起動してから、次の順に進めます。
 4. 同じ欄の AccessToken に出た文字列を控えます。
 
 AccessToken は、すべてのツールの呼び出しで確かめられます。
+MCP サーバーは、同じマシンからの要求だけを受け付けます。ブラウザで開いたページからの要求（`Origin` ヘッダー付き）も断ります。
 `get_config`・`update_config`・`restore_config` は Import/Export configs の機能を使うので、Enabled を外すと動きません。
 
 続けて、使う MCP クライアントにブリッジを登録します。
@@ -101,6 +102,11 @@ curl -X POST http://localhost:8765/mcp \
 ブリッジに渡した AccessToken が、PacketProxy のものと違います。
 Import/Export configs の AccessToken を控え直し、`PACKETPROXY_ACCESS_TOKEN` を書き換えます。
 Regenerate を押すと AccessToken は作り直されるので、押したあとも書き換えが要ります。
+
+### `access_token is empty` と返る
+
+AccessToken が渡っていません。
+ブリッジの環境変数 `PACKETPROXY_ACCESS_TOKEN` を設定するか、呼び出しの `access_token` パラメータに AccessToken を書きます。
 
 ### `Access token not configured` と返る
 

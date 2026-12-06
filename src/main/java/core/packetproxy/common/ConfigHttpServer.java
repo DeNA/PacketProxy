@@ -145,6 +145,13 @@ public class ConfigHttpServer extends NanoHTTPD {
 
 				ConfigDaoHub daoHub = new Gson().fromJson(json, ConfigDaoHub.class);
 
+				// 4つの配列が揃っていないまま dropConfigs() すると、作り直せずに設定が全部消えるので先に断る
+				if (daoHub == null || daoHub.listenPortList == null || daoHub.serverList == null
+						|| daoHub.modificationList == null || daoHub.sslPassThroughList == null) {
+
+					return NanoHTTPD.newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_HTML, null);
+				}
+
 				Database.getInstance().dropConfigs();
 
 				for (ListenPort listenPort : daoHub.listenPortList) {

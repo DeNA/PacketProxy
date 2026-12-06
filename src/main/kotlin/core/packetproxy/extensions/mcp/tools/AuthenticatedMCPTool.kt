@@ -34,10 +34,12 @@ abstract class AuthenticatedMCPTool : MCPTool {
 
     val providedToken = arguments.get("access_token").asString
 
-    // 空文字列の場合は環境変数から取得する想定なのでvalidationをスキップ
+    // サーバーは環境変数を読まない。空のトークンを通すと誰でもツールを呼べるので拒否する
     if (providedToken.trim().isEmpty()) {
-      log("Empty access_token provided, assuming environment variable usage")
-      return
+      log("Empty access_token rejected")
+      throw Exception(
+        "access_token is empty. Set PACKETPROXY_ACCESS_TOKEN for scripts/mcp-http-bridge.js, or pass your PacketProxy access token."
+      )
     }
 
     // PacketProxy設定からAccessTokenを取得
@@ -75,7 +77,7 @@ abstract class AuthenticatedMCPTool : MCPTool {
     accessTokenProp.addProperty("type", "string")
     accessTokenProp.addProperty(
       "description",
-      "Access token for authentication. Leave empty (\"\") to use environment variable (handled by scripts/mcp-http-bridge.js), or provide explicit token string",
+      "Access token for authentication. scripts/mcp-http-bridge.js fills it from PACKETPROXY_ACCESS_TOKEN when omitted or empty; the server rejects an empty token.",
     )
     schema.add("access_token", accessTokenProp)
     return schema
