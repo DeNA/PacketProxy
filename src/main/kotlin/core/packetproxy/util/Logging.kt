@@ -158,7 +158,7 @@ object Logging {
   }
 
   /** 第１引数が文字列でないなどの場合はtoString()を実行する 第１引数が文字列かつ第２引数移行が正しく指定されている場合のみフォーマット指定子としての解釈を行う */
-  private fun formatString(format: Any, vararg args: Any?): String {
+  internal fun formatString(format: Any, vararg args: Any?): String {
     val dateTime = dtf.format(LocalDateTime.now()) + "     "
     val indent = " ".repeat(dateTime.length)
 

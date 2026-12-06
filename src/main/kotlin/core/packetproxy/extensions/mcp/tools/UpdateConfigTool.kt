@@ -199,7 +199,8 @@ class UpdateConfigTool : AuthenticatedMCPTool() {
     val conn = url.openConnection() as HttpURLConnection
     conn.requestMethod = "POST"
     conn.setRequestProperty("Authorization", accessToken)
-    conn.setRequestProperty("Content-Type", "application/json")
+    // charset を付けないと NanoHTTPD が US-ASCII として読み、日本語などが壊れる
+    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
     if (suppressDialog) {
       conn.setRequestProperty("X-Suppress-Dialog", "true")
     }

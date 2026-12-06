@@ -236,7 +236,7 @@ class LogTool : AuthenticatedMCPTool() {
     }
   }
 
-  private fun parseLogLine(line: String): LogEntry? {
+  internal fun parseLogLine(line: String): LogEntry? {
     try {
       // PacketProxyのログ形式: "yyyy/MM/dd HH:mm:ss message"
       // util.Loggingの形式に基づく
@@ -245,7 +245,8 @@ class LogTool : AuthenticatedMCPTool() {
       }
 
       val dateTimePart = line.substring(0, 19)
-      val messagePart = if (line.length > 26) line.substring(26) else ""
+      // Logging.formatString は日時（19字）の後に空白を5つ置いて本文を書く
+      val messagePart = if (line.length > MESSAGE_OFFSET) line.substring(MESSAGE_OFFSET) else ""
 
       // 日時をパース
       var timestamp: java.util.Date
@@ -294,11 +295,16 @@ class LogTool : AuthenticatedMCPTool() {
   }
 
   // ログエントリを表すクラス
-  private class LogEntry(
+  internal class LogEntry(
     val timestamp: java.util.Date,
     val level: String,
     val message: String,
     val thread: String,
     val className: String,
   )
+
+  companion object {
+    /** Logging.formatString の前置き（"yyyy/MM/dd HH:mm:ss" の19字と空白5字）の長さ */
+    internal const val MESSAGE_OFFSET = 24
+  }
 }
