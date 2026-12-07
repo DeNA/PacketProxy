@@ -961,33 +961,11 @@ class BulkSendTool : AuthenticatedMCPTool() {
     // 置換変数を処理
     value = processReplacementVariables(value, index)
 
-    // HTTP形式のデータの場合、ヘッダー部分に追加
-    if (data.contains("\r\n\r\n")) {
-      val headerEnd = data.indexOf("\r\n\r\n")
-      val headers = data.substring(0, headerEnd)
-      val body = data.substring(headerEnd)
-
-      // 重複を許可しない場合、既存ヘッダーがあるかチェック
-      if (!allowDuplicateHeaders) {
-        val pattern = "(?i)" + Pattern.quote(name) + ":\\s*[^\r\n]*"
-        val regex: Pattern = Pattern.compile(pattern)
-        val matcher: Matcher = regex.matcher(headers)
-        if (matcher.find()) {
-          // 既存ヘッダーを置換
-          val result = matcher.replaceFirst("$name: $value") + body
-          log("BulkSendTool: Header replaced (no duplicates allowed) - $name: $value")
-          return result
-        }
-      }
-
-      // 新しいヘッダーを追加
-      val newHeader = "$name: $value\r\n"
-      val result = headers + "\r\n" + newHeader + body
+    val result = addHttpHeader(data, name, value, allowDuplicateHeaders)
+    if (result != data) {
       log("BulkSendTool: Header added - $name: $value")
-      return result
     }
-
-    return data
+    return result
   }
 
   /** ヘッダー変更を適用（ResendPacketToolから移植） */
