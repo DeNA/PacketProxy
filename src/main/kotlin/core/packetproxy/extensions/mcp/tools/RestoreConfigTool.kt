@@ -40,7 +40,7 @@ class RestoreConfigTool : AuthenticatedMCPTool() {
       backupIdProp.addProperty("type", "string")
       backupIdProp.addProperty(
         "description",
-        "Backup ID to restore from (e.g., backup_20250103_120000)",
+        "Backup ID to restore from (e.g., backup_20250103_120000_123)",
       )
       schema.add("backup_id", backupIdProp)
 
