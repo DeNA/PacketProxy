@@ -45,7 +45,7 @@ class BulkSendTool : AuthenticatedMCPTool() {
       "Use regex_params to apply different modifications to each packet based on packet_index (0-based). " +
       "For full header replacement, use patterns like 'User-Agent: [^\\r\\n]*'. " +
       "For partial replacement, use capture groups like 'Content-Length: ([0-9]+)'. " +
-      "The value_template supports variables like {{timestamp}}, {{random}}, {{uuid}}, {{packet_index}}. " +
+      "The value_template supports the same variables as modifications ({{index}}, {{timestamp}}, {{random}}, {{uuid}}, {{datetime}}) plus {{packet_index}}. " +
       "Note: avoid using both packet_ids array with duplicates AND count parameter simultaneously to prevent unexpected multiplication of packets."
 
   override val inputSchema: JsonObject
@@ -121,7 +121,7 @@ class BulkSendTool : AuthenticatedMCPTool() {
       valueTemplateProp.addProperty("type", "string")
       valueTemplateProp.addProperty(
         "description",
-        "Template with variables: {{packet_index}}, {{timestamp}}, {{random}}, {{uuid}}",
+        "Template with variables: {{index}}, {{packet_index}}, {{timestamp}}, {{random}}, {{uuid}}, {{datetime}}",
       )
       regexParamProps.add("value_template", valueTemplateProp)
 
@@ -488,6 +488,7 @@ class BulkSendTool : AuthenticatedMCPTool() {
           originalOneShot,
           regexParams,
           packetIndex,
+          packetIndex + 1,
           extractedValues,
           result.regexParamsApplied,
         )
@@ -622,23 +623,20 @@ class BulkSendTool : AuthenticatedMCPTool() {
       for (i in 0 until count) {
         try {
           // regex_paramsを適用（送信回数も考慮）
+          val sendIndex = packetIndex * count + i + 1
           val regexModifiedPacket =
             applyRegexParams(
               originalOneShot,
               regexParams,
               packetIndex,
+              sendIndex,
               extractedValues,
               result.regexParamsApplied,
             )
 
           // modificationsを適用
           val modifiedPacket =
-            applyModifications(
-              regexModifiedPacket,
-              modifications,
-              packetIndex * count + i + 1,
-              allowDuplicateHeaders,
-            )
+            applyModifications(regexModifiedPacket, modifications, sendIndex, allowDuplicateHeaders)
 
           // ジョブ情報を付与
           val temporaryId = UUID.randomUUID().toString()
@@ -714,6 +712,7 @@ class BulkSendTool : AuthenticatedMCPTool() {
     original: OneShotPacket,
     regexParams: JsonArray,
     packetIndex: Int,
+    sendIndex: Int,
     extractedValues: MutableMap<String, String>,
     appliedList: MutableList<RegexParamApplied>,
   ): OneShotPacket {
@@ -745,7 +744,8 @@ class BulkSendTool : AuthenticatedMCPTool() {
       val valueTemplate: String = param.get("value_template").asString
 
       // 値テンプレートを処理
-      val processedValue = processValueTemplate(valueTemplate, packetIndex, extractedValues)
+      val processedValue =
+        processValueTemplate(valueTemplate, packetIndex, sendIndex, extractedValues)
 
       try {
         val regex: Pattern = Pattern.compile(pattern)
@@ -842,37 +842,17 @@ class BulkSendTool : AuthenticatedMCPTool() {
     return modifiedPacket
   }
 
-  /** value_templateを処理（ResendPacketToolのprocessReplacementVariablesを拡張） */
+  /** value_templateを処理。modifications と同じ変数に、{{packet_index}} と抽出した値を足す */
   private fun processValueTemplate(
     template: String,
     packetIndex: Int,
+    sendIndex: Int,
     extractedValues: Map<String, String>,
   ): String {
-    var result = template
-
     // {{packet_index}} - パケットインデックス
-    result = result.replace("{{packet_index}}", packetIndex.toString())
+    var result = template.replace("{{packet_index}}", packetIndex.toString())
 
-    // {{timestamp}} - Unix timestamp
-    result = result.replace("{{timestamp}}", (System.currentTimeMillis() / 1000).toString())
-
-    // {{random}} - ランダム文字列
-    if (result.contains("{{random}}")) {
-      val randomStr = generateRandomString(8)
-      result = result.replace("{{random}}", randomStr)
-    }
-
-    // {{uuid}} - UUID v4
-    if (result.contains("{{uuid}}")) {
-      val uuid = UUID.randomUUID().toString()
-      result = result.replace("{{uuid}}", uuid)
-    }
-
-    // {{datetime}} - ISO 8601形式日時
-    if (result.contains("{{datetime}}")) {
-      val datetime = Instant.now().atOffset(ZoneOffset.UTC).format(DateTimeFormatter.ISO_INSTANT)
-      result = result.replace("{{datetime}}", datetime)
-    }
+    result = processReplacementVariables(result, sendIndex)
 
     // 抽出された値を置換（{{extracted:key}}形式）
     for ((key, value) in extractedValues) {
