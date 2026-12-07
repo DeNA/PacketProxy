@@ -88,62 +88,18 @@ class JobStatusTool : AuthenticatedMCPTool() {
       throw IllegalArgumentException("Job not found: $jobId")
     }
 
-    // temporary_id ごとにパケットを整理
-    val jobRequests: MutableMap<String, JobRequest> = HashMap()
-
-    for (packet in jobPackets) {
-      val temporaryId: String? = packet.temporaryId
-      if (temporaryId == null || temporaryId.trim().isEmpty()) {
-        continue
-      }
-
-      val jobRequest = jobRequests.computeIfAbsent(temporaryId) { JobRequest() }
-      jobRequest.temporaryId = temporaryId
-
-      if (packet.direction == Packet.Direction.CLIENT) {
-        // リクエストパケット
-        jobRequest.requestPacketId = packet.id
-        jobRequest.hasRequest = true
-      } else if (packet.direction == Packet.Direction.SERVER) {
-        // レスポンスパケット
-        jobRequest.responsePacketId = packet.id
-        jobRequest.hasResponse = true
-      }
-    }
+    val jobRequests = groupByTemporaryId(jobPackets)
+    val counts = countJob(jobRequests.values)
+    val requestsSent = counts.requestsSent
+    val responsesReceived = counts.responsesReceived
+    val status = counts.status
 
     // 結果を構築
     val result = JsonObject()
     result.addProperty("job_id", jobId)
-    result.addProperty("total_requests", jobRequests.size)
-
-    var requestsSent = 0
-    var responsesReceived = 0
-
-    for (jobRequest in jobRequests.values) {
-      if (jobRequest.hasRequest) {
-        requestsSent++
-      }
-      if (jobRequest.hasResponse) {
-        responsesReceived++
-      }
-    }
-
+    result.addProperty("total_requests", counts.totalRequests)
     result.addProperty("requests_sent", requestsSent)
     result.addProperty("responses_received", responsesReceived)
-
-    // ジョブの状態を判定
-    val status: String =
-      if (requestsSent == 0) {
-        "created"
-      } else if (requestsSent < jobRequests.size) {
-        "sending_requests"
-      } else if (responsesReceived == 0) {
-        "requests_sent"
-      } else if (responsesReceived < requestsSent) {
-        "receiving_responses"
-      } else {
-        "completed"
-      }
     result.addProperty("status", status)
 
     // 各リクエストの詳細
@@ -186,7 +142,7 @@ class JobStatusTool : AuthenticatedMCPTool() {
 
     // 全パケットからjob_idが設定されているものを取得
     val allPackets: List<Packet> = Packets.getInstance().queryAll()
-    val jobs: MutableMap<String, JobSummary> = HashMap()
+    val jobs: MutableMap<String, MutableList<Packet>> = HashMap()
 
     log("JobStatusTool: Total packets in database: " + allPackets.size)
 
@@ -198,28 +154,7 @@ class JobStatusTool : AuthenticatedMCPTool() {
       }
 
       packetsWithJobId++
-      log(
-        "JobStatusTool: Found packet " +
-          packet.id +
-          " with job_id: " +
-          jobId +
-          ", temporary_id: " +
-          packet.temporaryId
-      )
-
-      val jobSummary = jobs.computeIfAbsent(jobId) { JobSummary() }
-      jobSummary.jobId = jobId
-
-      val temporaryId: String? = packet.temporaryId
-      if (temporaryId != null && !temporaryId.trim().isEmpty()) {
-        jobSummary.temporaryIds.add(temporaryId)
-
-        if (packet.direction == Packet.Direction.CLIENT) {
-          jobSummary.requestsSent++
-        } else if (packet.direction == Packet.Direction.SERVER) {
-          jobSummary.responsesReceived++
-        }
-      }
+      jobs.computeIfAbsent(jobId) { ArrayList() }.add(packet)
     }
 
     log("JobStatusTool: Found $packetsWithJobId packets with job_id")
@@ -229,25 +164,16 @@ class JobStatusTool : AuthenticatedMCPTool() {
     result.addProperty("total_jobs", jobs.size)
 
     val jobsArray = JsonArray()
-    for (jobSummary in jobs.values) {
-      val jobObj = JsonObject()
-      jobObj.addProperty("job_id", jobSummary.jobId)
-      jobObj.addProperty("total_requests", jobSummary.temporaryIds.size)
-      jobObj.addProperty("requests_sent", jobSummary.requestsSent)
-      jobObj.addProperty("responses_received", jobSummary.responsesReceived)
+    for ((jobId, jobPackets) in jobs) {
+      // ジョブを1つ指定したときと同じ数え方にする
+      val counts = countJob(groupByTemporaryId(jobPackets).values)
 
-      // ステータスを判定
-      val status: String =
-        if (jobSummary.requestsSent == 0) {
-          "created"
-        } else if (jobSummary.responsesReceived == 0) {
-          "requests_sent"
-        } else if (jobSummary.responsesReceived < jobSummary.requestsSent) {
-          "receiving_responses"
-        } else {
-          "completed"
-        }
-      jobObj.addProperty("status", status)
+      val jobObj = JsonObject()
+      jobObj.addProperty("job_id", jobId)
+      jobObj.addProperty("total_requests", counts.totalRequests)
+      jobObj.addProperty("requests_sent", counts.requestsSent)
+      jobObj.addProperty("responses_received", counts.responsesReceived)
+      jobObj.addProperty("status", counts.status)
 
       jobsArray.add(jobObj)
     }
@@ -266,11 +192,57 @@ class JobStatusTool : AuthenticatedMCPTool() {
     var responsePacketId: Int = -1
   }
 
-  /** ジョブの概要情報 */
-  private class JobSummary {
-    var jobId: String? = null
-    val temporaryIds: MutableList<String> = ArrayList()
-    var requestsSent: Int = 0
-    var responsesReceived: Int = 0
+  /** ジョブの件数と状態 */
+  private class JobCounts(
+    val totalRequests: Int,
+    val requestsSent: Int,
+    val responsesReceived: Int,
+    val status: String,
+  )
+
+  /** temporary_id ごとに、1回の送信のリクエストとレスポンスをまとめる */
+  private fun groupByTemporaryId(jobPackets: List<Packet>): Map<String, JobRequest> {
+    val jobRequests: MutableMap<String, JobRequest> = HashMap()
+
+    for (packet in jobPackets) {
+      val temporaryId: String? = packet.temporaryId
+      if (temporaryId == null || temporaryId.trim().isEmpty()) {
+        continue
+      }
+
+      val jobRequest = jobRequests.computeIfAbsent(temporaryId) { JobRequest() }
+      jobRequest.temporaryId = temporaryId
+
+      if (packet.direction == Packet.Direction.CLIENT) {
+        jobRequest.requestPacketId = packet.id
+        jobRequest.hasRequest = true
+      } else if (packet.direction == Packet.Direction.SERVER) {
+        jobRequest.responsePacketId = packet.id
+        jobRequest.hasResponse = true
+      }
+    }
+
+    return jobRequests
+  }
+
+  private fun countJob(jobRequests: Collection<JobRequest>): JobCounts {
+    val totalRequests = jobRequests.size
+    val requestsSent = jobRequests.count { it.hasRequest }
+    val responsesReceived = jobRequests.count { it.hasResponse }
+
+    val status: String =
+      if (requestsSent == 0) {
+        "created"
+      } else if (requestsSent < totalRequests) {
+        "sending_requests"
+      } else if (responsesReceived == 0) {
+        "requests_sent"
+      } else if (responsesReceived < requestsSent) {
+        "receiving_responses"
+      } else {
+        "completed"
+      }
+
+    return JobCounts(totalRequests, requestsSent, responsesReceived, status)
   }
 }
