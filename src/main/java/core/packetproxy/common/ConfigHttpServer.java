@@ -117,20 +117,26 @@ public class ConfigHttpServer extends NanoHTTPD {
 
 			try {
 
-				GUIMain.getInstance().setAlwaysOnTop(true);
-				GUIMain.getInstance().setVisible(true);
+				// Check if dialog suppression is requested
+				String suppressDialog = session.getHeaders().get("x-suppress-dialog");
+				boolean showDialog = !"true".equals(suppressDialog);
 
-				GUIMain.getInstance().getTabbedPane().setSelectedIndex(GUIMain.Panes.OPTIONS.ordinal());
+				if (showDialog) {
+					GUIMain.getInstance().setAlwaysOnTop(true);
+					GUIMain.getInstance().setVisible(true);
 
-				int option = JOptionPane.showConfirmDialog(GUIMain.getInstance(),
-						I18nString.get("Do you want to overwrite config?"), I18nString.get("Loading config"),
-						JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+					GUIMain.getInstance().getTabbedPane().setSelectedIndex(GUIMain.Panes.OPTIONS.ordinal());
 
-				GUIMain.getInstance().setAlwaysOnTop(false);
+					int option = JOptionPane.showConfirmDialog(GUIMain.getInstance(),
+							I18nString.get("Do you want to overwrite config?"), I18nString.get("Loading config"),
+							JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
 
-				if (option != JOptionPane.YES_OPTION) {
+					GUIMain.getInstance().setAlwaysOnTop(false);
 
-					return NanoHTTPD.newFixedLengthResponse(Response.Status.UNAUTHORIZED, MIME_HTML, null);
+					if (option != JOptionPane.YES_OPTION) {
+
+						return NanoHTTPD.newFixedLengthResponse(Response.Status.UNAUTHORIZED, MIME_HTML, null);
+					}
 				}
 
 				HashMap<String, String> map = new HashMap<String, String>();
@@ -138,6 +144,13 @@ public class ConfigHttpServer extends NanoHTTPD {
 				String json = map.get("postData");
 
 				ConfigDaoHub daoHub = new Gson().fromJson(json, ConfigDaoHub.class);
+
+				// 4つの配列が揃っていないまま dropConfigs() すると、作り直せずに設定が全部消えるので先に断る
+				if (daoHub == null || daoHub.listenPortList == null || daoHub.serverList == null
+						|| daoHub.modificationList == null || daoHub.sslPassThroughList == null) {
+
+					return NanoHTTPD.newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_HTML, null);
+				}
 
 				Database.getInstance().dropConfigs();
 
