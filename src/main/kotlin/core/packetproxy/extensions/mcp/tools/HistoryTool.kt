@@ -18,7 +18,8 @@ package packetproxy.extensions.mcp.tools
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
-import java.text.SimpleDateFormat
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Comparator
 import java.util.Date
 import java.util.Locale
@@ -31,7 +32,8 @@ import packetproxy.util.Logging.log
 
 class HistoryTool : AuthenticatedMCPTool() {
 
-  private val dateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'")
+  private val dateFormat =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC)
   private val gson = Gson()
 
   override val name = "get_history"
@@ -349,7 +351,7 @@ class HistoryTool : AuthenticatedMCPTool() {
     packetJson.addProperty("client_port", packet.clientPort)
     packetJson.addProperty("server_ip", packet.serverIP)
     packetJson.addProperty("server_port", packet.serverPort)
-    packetJson.addProperty("time", dateFormat.format(packet.date))
+    packetJson.addProperty("time", dateFormat.format(packet.date.toInstant()))
     packetJson.addProperty("resend", packet.resend)
     packetJson.addProperty("modified", packet.modified)
     packetJson.addProperty("type", packet.contentType)

@@ -18,9 +18,11 @@ package packetproxy.extensions.mcp.tools
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
-import java.text.SimpleDateFormat
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
@@ -30,7 +32,8 @@ import packetproxy.util.Logging.log
 
 class LogTool : AuthenticatedMCPTool() {
 
-  private val dateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'")
+  private val dateFormat =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC)
   private val dtf = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss")
   private val gson = Gson()
 
@@ -88,18 +91,7 @@ class LogTool : AuthenticatedMCPTool() {
       throw Exception("Invalid log level. Use: debug, info, warn, error")
     }
 
-    var sinceDateTime: LocalDateTime? = null
-    if (since != null) {
-      try {
-        sinceDateTime =
-          LocalDateTime.parse(
-            since.replace("Z", ""),
-            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"),
-          )
-      } catch (e: DateTimeParseException) {
-        throw Exception("Invalid date format. Use ISO 8601 format (e.g., 2025-01-15T00:00:00Z)")
-      }
-    }
+    val sinceInstant: Instant? = since?.let { parseSince(it) }
 
     var filterPattern: Pattern? = null
     if (filter != null && !filter.trim { it <= ' ' }.isEmpty()) {
@@ -114,12 +106,12 @@ class LogTool : AuthenticatedMCPTool() {
       // 実際のログ取得処理
       // PacketProxyのログはutil.Loggingを通してGUILogに保存されているため、
       // そこからログエントリを取得する
-      val logEntries = getLogEntriesFromGUILog(level, sinceDateTime, filterPattern, limit)
+      val logEntries = getLogEntriesFromGUILog(level, sinceInstant, filterPattern, limit)
 
       val logsArray = JsonArray()
       for (entry in logEntries) {
         val logJson = JsonObject()
-        logJson.addProperty("timestamp", dateFormat.format(entry.timestamp))
+        logJson.addProperty("timestamp", formatTimestamp(entry.timestamp))
         logJson.addProperty("level", entry.level)
         logJson.addProperty("message", entry.message)
         logJson.addProperty("thread", entry.thread)
@@ -156,7 +148,7 @@ class LogTool : AuthenticatedMCPTool() {
 
   private fun getLogEntriesFromGUILog(
     level: String,
-    since: LocalDateTime?,
+    since: Instant?,
     filter: Pattern?,
     limit: Int,
   ): List<LogEntry> {
@@ -196,11 +188,8 @@ class LogTool : AuthenticatedMCPTool() {
       }
 
       // 時間フィルタ
-      if (since != null) {
-        val entryTime = LocalDateTime.ofInstant(entry.timestamp.toInstant(), ZoneId.systemDefault())
-        if (entryTime.isBefore(since)) {
-          continue
-        }
+      if (since != null && entry.timestamp.toInstant().isBefore(since)) {
+        continue
       }
 
       // 正規表現フィルタ
@@ -233,6 +222,26 @@ class LogTool : AuthenticatedMCPTool() {
       "warn" -> 2
       "error" -> 3
       else -> 1 // デフォルトはinfo
+    }
+  }
+
+  internal fun formatTimestamp(timestamp: java.util.Date): String {
+    return dateFormat.format(timestamp.toInstant())
+  }
+
+  // 末尾に Z かオフセットがあればその時刻、無ければこの端末の時刻として読む
+  internal fun parseSince(since: String): Instant {
+    try {
+      return OffsetDateTime.parse(since).toInstant()
+    } catch (e: DateTimeParseException) {
+      // 時刻帯が無いので下で読む
+    }
+    try {
+      return LocalDateTime.parse(since, DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"))
+        .atZone(ZoneId.systemDefault())
+        .toInstant()
+    } catch (e: DateTimeParseException) {
+      throw Exception("Invalid date format. Use ISO 8601 format (e.g., 2025-01-15T00:00:00Z)")
     }
   }
 
