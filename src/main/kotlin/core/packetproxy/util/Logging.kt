@@ -40,7 +40,8 @@ object Logging {
   private val dtf: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss")
   private val guiLog = GUILog()
   private val logger = LoggerFactory.getLogger("")
-  private var isGulp: Boolean = false
+  // GUIのログ欄へ追加するか。長時間動くサーバーでは、誰も見ていないSwingコンポーネントに全行を積み続けないよう false にする
+  private var useGuiLog = true
 
   // log出力先のファイルの絶対PATH
   private val logFilePath by lazy {
@@ -62,8 +63,8 @@ object Logging {
   @JvmStatic fun getLogText(): String = guiLog.getLogText()
 
   @JvmStatic
-  fun init(isGulp: Boolean) {
-    this.isGulp = isGulp
+  fun init(isGulp: Boolean, useGuiLog: Boolean = !isGulp) {
+    this.useGuiLog = useGuiLog
     val context = LoggerFactory.getILoggerFactory() as LoggerContext
 
     context.reset()
@@ -107,7 +108,7 @@ object Logging {
 
     // WARN未満は出力されないためwarnで出力する
     logger.warn(fs)
-    if (isGulp) return
+    if (!useGuiLog) return
     guiLog.append(fs)
   }
 
@@ -117,7 +118,7 @@ object Logging {
     val fs = formatString(format, *args)
 
     logger.error(Ansi.ansi().fg(RED).a(fs).reset().toString())
-    if (isGulp) return
+    if (!useGuiLog) return
     guiLog.appendErr(fs)
   }
 

@@ -18,6 +18,7 @@ package packetproxy;
 import java.io.File;
 import java.sql.SQLException;
 import javax.swing.*;
+import packetproxy.api.ServerMode;
 import packetproxy.common.I18nString;
 import packetproxy.common.Utils;
 import packetproxy.gui.GUIMain;
@@ -27,6 +28,8 @@ import packetproxy.model.Database;
 import packetproxy.util.Logging;
 
 public class PacketProxy {
+	private static final int DEFAULT_API_PORT = 32351;
+
 	public GUIMain gui;
 	public ListenPortManager listenPortManager;
 
@@ -36,9 +39,24 @@ public class PacketProxy {
 	public static void main(String[] args) throws Exception {
 		// バイナリへの引数の解釈とセット
 		String gulpMode = getOption("--gulp", args);
+		String serverMode = getOption("--server", args);
 		String settingsJson = getOption("--settings-json", args);
-		AppInitializer.setArgs(gulpMode != null, settingsJson);
+		if (serverMode != null && gulpMode != null) {
+			System.err.println("--server cannot be used with --gulp");
+			System.exit(1);
+		}
+		int apiPort = serverMode != null ? parseApiPort(getOption("--api-port", args)) : 0;
+		if (serverMode != null) {
+			// Logging が生成する Swing コンポーネントで表示環境を要求しないよう、ヘッドレスで動かす
+			System.setProperty("java.awt.headless", "true");
+		}
+		AppInitializer.setArgs(gulpMode != null, settingsJson, serverMode != null);
 		AppInitializer.initCore();
+
+		if (serverMode != null) {
+			ServerMode.run(apiPort);
+			return;
+		}
 
 		if (gulpMode != null) {
 			try {
@@ -88,6 +106,31 @@ public class PacketProxy {
 			break;
 		}
 		splash.close();
+	}
+
+	/**
+	 * --api-port の値を解釈する。省略時は既定の番号を返す
+	 *
+	 * @param value
+	 *            --api-port の=以降の文字列。省略された場合はnull
+	 * @return 1〜65535の番号。範囲外や整数でない場合は標準エラー出力に出して終了する
+	 */
+	private static int parseApiPort(String value) {
+		if (value == null) {
+			return DEFAULT_API_PORT;
+		}
+
+		try {
+			int port = Integer.parseInt(value);
+			if (port >= 1 && port <= 65535) {
+				return port;
+			}
+		} catch (NumberFormatException e) {
+			// 整数でない場合は下の共通の終了処理へ進む
+		}
+		System.err.println("--api-port must be an integer from 1 to 65535: " + value);
+		System.exit(1);
+		return DEFAULT_API_PORT;
 	}
 
 	/**
