@@ -33,6 +33,7 @@ public class UDPConn {
 	private final ExecutorService receiveExecutor;
 	private Future<Void> recvTaskFuture;
 	private volatile boolean closed;
+	private volatile long lastUsedNanos = System.nanoTime();
 
 	public UDPConn(InetSocketAddress addr) throws Exception {
 		this.addr = addr;
@@ -72,6 +73,7 @@ public class UDPConn {
 
 						return null;
 					}
+					touch();
 					DatagramPacket recvPacket = new DatagramPacket(buf, len, addr);
 					queue.put(recvPacket);
 				}
@@ -83,6 +85,14 @@ public class UDPConn {
 
 	public Endpoint getEndpoint() throws Exception {
 		return pipe.getProxyRawEndpoint();
+	}
+
+	void touch() {
+		lastUsedNanos = System.nanoTime();
+	}
+
+	boolean isIdle(long timeoutNanos) {
+		return System.nanoTime() - lastUsedNanos >= timeoutNanos;
 	}
 
 	public void close() throws Exception {

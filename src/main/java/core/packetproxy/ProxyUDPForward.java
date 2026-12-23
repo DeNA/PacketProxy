@@ -21,10 +21,12 @@ import static packetproxy.util.Logging.log;
 import java.net.InetSocketAddress;
 import java.util.AbstractMap;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import packetproxy.common.Endpoint;
 import packetproxy.common.UDPServerSocket;
 import packetproxy.common.UDPSocketEndpoint;
@@ -32,9 +34,14 @@ import packetproxy.model.ListenPort;
 
 public class ProxyUDPForward extends Proxy {
 
-	private static final int MAX_ACTIVE_CONNECTIONS = 256;
+	// UDP には接続の終わりを知らせる合図が無いので、両方向とも通信が無い時間で判断する。
+	// 5分は、RFC 4787 の REQ-5 が NAT の UDP の対応付けに勧める既定値の下限。
+	private static final long IDLE_TIMEOUT_MILLIS = 5 * 60 * 1000;
+
 	private ListenPort listen_info;
 	private UDPServerSocket listen_socket;
+	private final long idleTimeoutNanos;
+	private final ScheduledExecutorService idleChecker;
 	private final Map<InetSocketAddress, ActiveConnection> activeConnections = new LinkedHashMap<>();
 	private final Object connectionsLock = new Object();
 	private volatile boolean closed = false;
@@ -52,8 +59,21 @@ public class ProxyUDPForward extends Proxy {
 	}
 
 	public ProxyUDPForward(ListenPort listen_info) throws Exception {
+		this(listen_info, IDLE_TIMEOUT_MILLIS);
+	}
+
+	ProxyUDPForward(ListenPort listen_info, long idleTimeoutMillis) throws Exception {
 		this.listen_info = listen_info;
+		this.idleTimeoutNanos = TimeUnit.MILLISECONDS.toNanos(idleTimeoutMillis);
 		listen_socket = new UDPServerSocket(listen_info.getPort());
+		idleChecker = Executors.newSingleThreadScheduledExecutor(runnable -> {
+			Thread thread = new Thread(runnable, "ProxyUDPForward-idle-checker");
+			thread.setDaemon(true);
+			return thread;
+		});
+		long checkIntervalMillis = Math.max(1, idleTimeoutMillis / 5);
+		idleChecker.scheduleWithFixedDelay(this::checkIdleConnections, checkIntervalMillis, checkIntervalMillis,
+				TimeUnit.MILLISECONDS);
 	}
 
 	@Override
@@ -95,6 +115,7 @@ public class ProxyUDPForward extends Proxy {
 		synchronized (connectionsLock) {
 			closed = true;
 		}
+		idleChecker.shutdownNow();
 		closeAllConnections();
 		listen_socket.close();
 	}
@@ -118,12 +139,6 @@ public class ProxyUDPForward extends Proxy {
 					toClose.add(new AbstractMap.SimpleEntry<>(clientAddr, oldConnection));
 				}
 				activeConnections.put(clientAddr, connection);
-				Iterator<Map.Entry<InetSocketAddress, ActiveConnection>> i = activeConnections.entrySet().iterator();
-				while (activeConnections.size() > MAX_ACTIVE_CONNECTIONS && i.hasNext()) {
-					Map.Entry<InetSocketAddress, ActiveConnection> oldest = i.next();
-					toClose.add(new AbstractMap.SimpleEntry<>(oldest.getKey(), oldest.getValue()));
-					i.remove();
-				}
 			}
 		}
 		closeConnections(toClose);
@@ -136,7 +151,48 @@ public class ProxyUDPForward extends Proxy {
 		}
 	}
 
+	private void closeIdleConnections() throws Exception {
+		List<ActiveConnection> toClose = new ArrayList<>();
+		synchronized (connectionsLock) {
+
+			// 両方の表を connectionsLock の中で更新する。同じアドレスの新しい接続が登録される前に、古い登録を外すため
+			for (InetSocketAddress clientAddr : listen_socket.removeIdleConnections(idleTimeoutNanos)) {
+
+				ActiveConnection connection = activeConnections.remove(clientAddr);
+				if (connection != null) {
+
+					toClose.add(connection);
+				}
+			}
+		}
+		for (ActiveConnection connection : toClose) {
+
+			closeDuplexAndServerEndpoint(connection);
+		}
+	}
+
+	private void checkIdleConnections() {
+		try {
+
+			closeIdleConnections();
+		} catch (Exception e) {
+
+			errWithStackTrace(e);
+		}
+	}
+
 	private void closeConnection(InetSocketAddress clientAddr, ActiveConnection connection) {
+		closeDuplexAndServerEndpoint(connection);
+		try {
+
+			listen_socket.removeConnection(clientAddr);
+		} catch (Exception e) {
+
+			errWithStackTrace(e);
+		}
+	}
+
+	private void closeDuplexAndServerEndpoint(ActiveConnection connection) {
 		try {
 
 			connection.duplex.close();
@@ -154,13 +210,6 @@ public class ProxyUDPForward extends Proxy {
 		try {
 
 			DuplexManager.getInstance().removeDuplex(connection.duplexHash);
-		} catch (Exception e) {
-
-			errWithStackTrace(e);
-		}
-		try {
-
-			listen_socket.removeConnection(clientAddr);
 		} catch (Exception e) {
 
 			errWithStackTrace(e);

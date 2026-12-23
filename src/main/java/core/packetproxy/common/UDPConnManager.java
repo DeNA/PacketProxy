@@ -17,7 +17,10 @@ package packetproxy.common;
 
 import java.net.DatagramPacket;
 import java.net.InetSocketAddress;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -58,6 +61,8 @@ public class UDPConnManager {
 				conn.getAutomatically(recvQueue);
 				acceptedQueue.put(addr);
 			}
+
+			conn.touch();
 		}
 		conn.put(packet.getData(), 0, packet.getLength());
 	}
@@ -82,6 +87,23 @@ public class UDPConnManager {
 
 			conn.close();
 		}
+	}
+
+	public synchronized List<InetSocketAddress> removeIdle(long timeoutNanos) throws Exception {
+		List<InetSocketAddress> removed = new ArrayList<>();
+		Iterator<Map.Entry<InetSocketAddress, UDPConn>> i = connList.entrySet().iterator();
+		while (i.hasNext()) {
+
+			Map.Entry<InetSocketAddress, UDPConn> entry = i.next();
+			UDPConn conn = entry.getValue();
+			if (conn.isIdle(timeoutNanos)) {
+
+				i.remove();
+				conn.close();
+				removed.add(entry.getKey());
+			}
+		}
+		return removed;
 	}
 
 	public synchronized void closeAll() throws Exception {

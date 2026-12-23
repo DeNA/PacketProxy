@@ -18,6 +18,7 @@ package packetproxy.common;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -44,6 +45,10 @@ public class UDPServerSocket {
 
 	public void removeConnection(InetSocketAddress addr) throws Exception {
 		connManager.remove(addr);
+	}
+
+	public List<InetSocketAddress> removeIdleConnections(long timeoutNanos) throws Exception {
+		return connManager.removeIdle(timeoutNanos);
 	}
 
 	private void createRecvLoop() throws Exception {
