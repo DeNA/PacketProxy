@@ -76,25 +76,6 @@ public class ConfigIO {
 	}
 
 	public void setOptions(String json) throws Exception {
-		ConfigDaoHub daoHub = new Gson().fromJson(json, ConfigDaoHub.class);
-
-		Database.getInstance().dropConfigs();
-
-		for (ListenPort listenPort : daoHub.listenPortList) {
-
-			ListenPorts.getInstance().create(listenPort);
-		}
-		for (Server server : daoHub.serverList) {
-
-			Servers.getInstance().create(server);
-		}
-		for (Modification mod : daoHub.modificationList) {
-
-			Modifications.getInstance().create(mod);
-		}
-		for (SSLPassThrough passThrough : daoHub.sslPassThroughList) {
-
-			SSLPassThroughs.getInstance().create(passThrough);
-		}
+		new ConfigSettingsWriter().applyFromJson(json);
 	}
 }
