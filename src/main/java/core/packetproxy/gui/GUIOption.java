@@ -282,7 +282,7 @@ public class GUIOption {
 		panel.add(fontsGUI.createPanel());
 
 		panel.add(createSeparator());
-		panel.add(createElement("Import/Export configs (Experimental)", I18nString.get(
+		panel.add(createElement("Access token (Experimental)", I18nString.get(
 				"Import/Export configs by GET/POST http://localhost:32349/config with 'Authorization: [AccessToken]' header")));
 		panel.add(new GUIOptionHubServer(owner).createPanel());
 

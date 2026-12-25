@@ -22,12 +22,12 @@ PacketProxy を起動してから、次の順に進めます。
 
 1. Options タブの Extensions の表で、MCP Server の行の Enabled にチェックを入れます。
 2. Extensions タブに MCP Server のタブが現れるので、開いて Start Server を押します。
-3. Options タブの Import/Export configs (Experimental) で、Enabled にチェックを入れます。
+3. Options タブの Access token (Experimental) で、Enabled にチェックを入れます。
 4. 同じ欄の AccessToken に出た文字列を控えます。
 
 AccessToken は、すべてのツールの呼び出しで確かめられます。
 MCP サーバーは、同じマシンからの要求だけを受け付けます。ブラウザで開いたページからの要求（`Origin` ヘッダー付き）も断ります。
-`get_config`・`update_config`・`restore_config` は Import/Export configs の機能を使うので、Enabled を外すと動きません。
+`get_config`・`update_config`・`restore_config` は設定のインポート/エクスポートの機能を使うので、Access token の Enabled を外すと動きません。
 
 続けて、使う MCP クライアントにブリッジを登録します。
 
@@ -100,7 +100,7 @@ curl -X POST http://localhost:8765/mcp \
 ### `Invalid access token` と返る
 
 ブリッジに渡した AccessToken が、PacketProxy のものと違います。
-Import/Export configs の AccessToken を控え直し、`PACKETPROXY_ACCESS_TOKEN` を書き換えます。
+Access token の欄の AccessToken を控え直し、`PACKETPROXY_ACCESS_TOKEN` を書き換えます。
 Regenerate を押すと AccessToken は作り直されるので、押したあとも書き換えが要ります。
 
 ### `access_token is empty` と返る
@@ -110,7 +110,7 @@ AccessToken が渡っていません。
 
 ### `Access token not configured` と返る
 
-Import/Export configs の Enabled にチェックが入っていません。
+Access token の Enabled にチェックが入っていません。
 
 ### `ECONNREFUSED` と返る
 
