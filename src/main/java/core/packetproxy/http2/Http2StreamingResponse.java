@@ -63,9 +63,13 @@ public class Http2StreamingResponse extends FramesBase {
 
 				HeadersFrame headersFrame = (HeadersFrame) frame;
 				out.write(headersFrame.toByteArrayWithoutExtra(super.getServerHpackEncoder(), true));
-				frameQueue.add(headersFrame);
-				synchronized (stream) {
-					stream.write(headersFrame);
+				// トレーラーは履歴に記録済みの応答の終端なので、クライアントへ渡すだけにする
+				if (!headersFrame.isTrailer()) {
+
+					frameQueue.add(headersFrame);
+					synchronized (stream) {
+						stream.write(headersFrame);
+					}
 				}
 			} else {
 				/* Data Frame */

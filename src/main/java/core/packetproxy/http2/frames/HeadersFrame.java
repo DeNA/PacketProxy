@@ -92,6 +92,10 @@ public class HeadersFrame extends Frame {
 		return super.getExtra();
 	}
 
+	public boolean isTrailer() {
+		return bTrailer;
+	}
+
 	// @Override
 	// public byte[] toByteArrayWithoutExtra() throws Exception {
 	// throw new Exception("[HeadersFrame] use toByteArrayWithoutExtra(HpackEncoder
