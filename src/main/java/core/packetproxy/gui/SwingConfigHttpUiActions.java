@@ -15,14 +15,47 @@
  */
 package packetproxy.gui;
 
+import java.lang.reflect.InvocationTargetException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.JOptionPane;
+import javax.swing.SwingUtilities;
 import packetproxy.common.ConfigHttpUiActions;
 import packetproxy.common.I18nString;
 
 public class SwingConfigHttpUiActions implements ConfigHttpUiActions {
 
+	/** NanoHTTPD のワーカースレッドから呼ばれるので、Swing の操作は EDT に移して結果を待つ。 */
 	@Override
 	public boolean confirmOverwriteConfig() {
+		if (SwingUtilities.isEventDispatchThread()) {
+
+			return confirmOnEdt();
+		}
+		var result = new AtomicBoolean();
+		try {
+
+			SwingUtilities.invokeAndWait(() -> result.set(confirmOnEdt()));
+		} catch (InvocationTargetException e) {
+
+			var cause = e.getCause();
+			if (cause instanceof RuntimeException runtimeException) {
+
+				throw runtimeException;
+			}
+			if (cause instanceof Error error) {
+
+				throw error;
+			}
+			throw new IllegalStateException(cause);
+		} catch (InterruptedException e) {
+
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException(e);
+		}
+		return result.get();
+	}
+
+	private boolean confirmOnEdt() {
 		try {
 			return confirmOverwriteConfigInternal();
 		} catch (Exception e) {
@@ -30,7 +63,8 @@ public class SwingConfigHttpUiActions implements ConfigHttpUiActions {
 		}
 	}
 
-	private boolean confirmOverwriteConfigInternal() throws Exception {
+	/** EDT で呼ばれる。 */
+	boolean confirmOverwriteConfigInternal() throws Exception {
 		var main = GUIMain.getInstance();
 		main.setAlwaysOnTop(true);
 		try {
