@@ -15,8 +15,13 @@
  */
 package packetproxy.common;
 
+import static packetproxy.util.Logging.errWithStackTrace;
+
+import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.InetSocketAddress;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -34,10 +39,19 @@ public class UDPServerSocket {
 
 	public void close() throws Exception {
 		socket.close();
+		connManager.closeAll();
 	}
 
 	public Endpoint accept() throws Exception {
 		return connManager.accept();
+	}
+
+	public void removeConnection(InetSocketAddress addr) throws Exception {
+		connManager.remove(addr);
+	}
+
+	public List<InetSocketAddress> removeIdleConnections(long timeoutNanos) throws Exception {
+		return connManager.removeIdle(timeoutNanos);
 	}
 
 	private void createRecvLoop() throws Exception {
@@ -50,7 +64,14 @@ public class UDPServerSocket {
 					byte[] buf = new byte[4096];
 					DatagramPacket recvPacket = new DatagramPacket(buf, 4096);
 					socket.receive(recvPacket);
-					connManager.put(recvPacket);
+					try {
+
+						connManager.put(recvPacket);
+					} catch (IOException e) {
+
+						// 書き込む直前に接続が閉じられたデータグラムは捨て、ほかのクライアントの受信を続ける
+						errWithStackTrace(e);
+					}
 				}
 			}
 		};
