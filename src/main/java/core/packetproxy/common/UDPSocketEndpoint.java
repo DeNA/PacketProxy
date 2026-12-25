@@ -35,7 +35,14 @@ public class UDPSocketEndpoint implements Endpoint {
 
 	public UDPSocketEndpoint(InetSocketAddress addr) throws Exception {
 		socket = new DatagramSocket();
-		socket.connect(addr);
+		try {
+
+			socket.connect(addr);
+		} catch (Exception e) {
+
+			socket.close();
+			throw e;
+		}
 		serverAddr = addr;
 		pipe = new PipeEndpoint(addr);
 		executor = Executors.newFixedThreadPool(2);

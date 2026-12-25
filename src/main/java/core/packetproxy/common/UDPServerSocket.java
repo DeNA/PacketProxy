@@ -15,6 +15,9 @@
  */
 package packetproxy.common;
 
+import static packetproxy.util.Logging.errWithStackTrace;
+
+import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
@@ -61,7 +64,14 @@ public class UDPServerSocket {
 					byte[] buf = new byte[4096];
 					DatagramPacket recvPacket = new DatagramPacket(buf, 4096);
 					socket.receive(recvPacket);
-					connManager.put(recvPacket);
+					try {
+
+						connManager.put(recvPacket);
+					} catch (IOException e) {
+
+						// 書き込む直前に接続が閉じられたデータグラムは捨て、ほかのクライアントの受信を続ける
+						errWithStackTrace(e);
+					}
 				}
 			}
 		};

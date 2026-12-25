@@ -87,15 +87,15 @@ public class ProxyUDPForward extends Proxy {
 					log("accept");
 
 					InetSocketAddress clientAddr = client_endpoint.getAddress();
-					InetSocketAddress serverAddr = listen_info.getServer().getAddress();
-					UDPSocketEndpoint server_endpoint = new UDPSocketEndpoint(serverAddr);
+					try {
 
-					DuplexAsync duplex = DuplexFactory.createDuplexAsync(client_endpoint, server_endpoint,
-							listen_info.getServer().getEncoder());
-					duplex.start();
-					int duplexHash = DuplexManager.getInstance().registerDuplex(duplex);
+						registerConnection(clientAddr, openConnection(client_endpoint));
+					} catch (Exception e) {
 
-					registerConnection(clientAddr, new ActiveConnection(duplex, server_endpoint, duplexHash));
+						// 登録を残すと、読み手のいないパイプが埋まった時点で受信スレッドが止まる
+						listen_socket.removeConnection(clientAddr);
+						throw e;
+					}
 				} catch (Exception e) {
 
 					if (!closed) {
@@ -108,6 +108,23 @@ public class ProxyUDPForward extends Proxy {
 			errWithStackTrace(e);
 		} finally {
 			closeAllConnections();
+		}
+	}
+
+	private ActiveConnection openConnection(Endpoint clientEndpoint) throws Exception {
+		InetSocketAddress serverAddr = listen_info.getServer().getAddress();
+		UDPSocketEndpoint serverEndpoint = new UDPSocketEndpoint(serverAddr);
+		try {
+
+			DuplexAsync duplex = DuplexFactory.createDuplexAsync(clientEndpoint, serverEndpoint,
+					listen_info.getServer().getEncoder());
+			duplex.start();
+			int duplexHash = DuplexManager.getInstance().registerDuplex(duplex);
+			return new ActiveConnection(duplex, serverEndpoint, duplexHash);
+		} catch (Exception e) {
+
+			serverEndpoint.close();
+			throw e;
 		}
 	}
 
