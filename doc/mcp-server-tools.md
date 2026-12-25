@@ -77,7 +77,7 @@ PacketProxy の Log タブに出るログを取ります。
 
 ## 設定を読み書きする
 
-この節のツールは、Options タブの Import/Export configs (Experimental) の Enabled にチェックが入っているときだけ動きます。
+この節のツールは、Options タブの Access token (Experimental) の Enabled にチェックが入っているときだけ動きます。
 扱える設定は、Listen Ports・Servers・Modifications・SSL Pass Through の4つです。
 
 ### `get_config`

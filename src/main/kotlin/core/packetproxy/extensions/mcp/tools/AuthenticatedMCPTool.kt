@@ -46,7 +46,7 @@ abstract class AuthenticatedMCPTool : MCPTool {
     val configuredToken = ConfigString("SharingConfigsAccessToken").getString()
     if (configuredToken.isEmpty()) {
       throw Exception(
-        "Access token not configured in PacketProxy. Please enable 'Import/Export configs' in PacketProxy Settings and copy the generated access token."
+        "Access token not configured in PacketProxy. Please enable 'Access token' in PacketProxy Settings and copy the generated access token."
       )
     }
 
@@ -54,7 +54,7 @@ abstract class AuthenticatedMCPTool : MCPTool {
     if (configuredToken != providedToken) {
       log("Access token validation failed")
       throw Exception(
-        "Invalid access token. Please check your access token from PacketProxy Settings > Import/Export configs section."
+        "Invalid access token. Please check your access token from PacketProxy Settings > Access token section."
       )
     }
 
