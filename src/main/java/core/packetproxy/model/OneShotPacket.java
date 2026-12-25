@@ -44,6 +44,8 @@ public class OneShotPacket implements PacketInfo, Cloneable {
 	private long group;
 	private String job_id;
 	private String temporary_id;
+	private long resend_batch_id;
+	private int resend_source_id;
 
 	public OneShotPacket() {
 	}
@@ -201,6 +203,22 @@ public class OneShotPacket implements PacketInfo, Cloneable {
 
 	public void setTemporaryId(String temporary_id) {
 		this.temporary_id = temporary_id;
+	}
+
+	public long getResendBatchId() {
+		return this.resend_batch_id;
+	}
+
+	public void setResendBatchId(long resend_batch_id) {
+		this.resend_batch_id = resend_batch_id;
+	}
+
+	public int getResendSourceId() {
+		return this.resend_source_id;
+	}
+
+	public void setResendSourceId(int resend_source_id) {
+		this.resend_source_id = resend_source_id;
 	}
 
 	public void encode() {

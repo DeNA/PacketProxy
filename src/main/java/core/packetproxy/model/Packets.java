@@ -155,8 +155,8 @@ public class Packets implements PropertyChangeListener {
 	}
 
 	public List<Packet> queryAllIdsAndColors() throws Exception {
-		return dao.queryBuilder().selectColumns("id", "color", "direction", "group", "encoder_name").orderBy("id", true)
-				.query();
+		return dao.queryBuilder().selectColumns("id", "color", "direction", "group", "encoder_name", "resend_batch_id",
+				"resend_source_id").orderBy("id", true).query();
 	}
 
 	public List<Packet> queryRange(long offset, long limit) throws Exception {
@@ -253,7 +253,8 @@ public class Packets implements PropertyChangeListener {
 				{"server_name", "VARCHAR"}, {"server_port", "INTEGER"}, {"use_ssl", "BOOLEAN"},
 				{"content_type", "VARCHAR"}, {"encoder_name", "VARCHAR"}, {"alpn", "VARCHAR"}, {"modified", "BOOLEAN"},
 				{"resend", "BOOLEAN"}, {"date", "BIGINT"}, {"conn", "INTEGER"}, {"group", "BIGINT"},
-				{"color", "VARCHAR"}, {"job_id", "VARCHAR"}, {"temporary_id", "VARCHAR"}};
+				{"color", "VARCHAR"}, {"job_id", "VARCHAR"}, {"temporary_id", "VARCHAR"}, {"resend_batch_id", "BIGINT"},
+				{"resend_source_id", "INTEGER"}};
 		for (String[] column : columns) {
 
 			LATEST_COLUMNS.put(column[0], column[1]);
@@ -261,7 +262,8 @@ public class Packets implements PropertyChangeListener {
 	}
 
 	/** あとから足した列（ALTER TABLE で追加できるもの） */
-	private static final String[] ADDABLE_COLUMNS = {"color", "job_id", "temporary_id"};
+	private static final String[] ADDABLE_COLUMNS = {"color", "job_id", "temporary_id", "resend_batch_id",
+			"resend_source_id"};
 
 	/** packets テーブルの今の列名と型を、PRAGMA table_info で取る */
 	private Map<String, String> currentColumns() throws Exception {
