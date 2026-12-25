@@ -29,14 +29,26 @@ import fi.iki.elonen.NanoHTTPD.Method;
 import fi.iki.elonen.NanoHTTPD.Response;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import packetproxy.model.Database;
+import packetproxy.model.ListenPort;
+import packetproxy.model.ListenPorts;
+import packetproxy.model.Modification;
+import packetproxy.model.Modifications;
+import packetproxy.model.SSLPassThrough;
+import packetproxy.model.SSLPassThroughs;
+import packetproxy.model.Server;
+import packetproxy.model.Servers;
 
 public class ConfigHttpServerTest {
 
@@ -91,6 +103,151 @@ public class ConfigHttpServerTest {
 		assertEquals("{\"status\": \"ok\"}", readBody(response));
 		verify(uiActions).confirmOverwriteConfig();
 		verify(settingsWriter).applyFromJson(postData);
+	}
+
+	@Test
+	public void serve_getConfig_returnsCurrentConfigAsJson(@TempDir Path tempDir) throws Exception {
+		Database.getInstance().openAt(tempDir.resolve("resources.sqlite3").toString());
+
+		// SSLPassThroughs は最初に生成されたときだけ既定の行を入れるので、先に生成してから空にする
+		SSLPassThroughs.getInstance();
+		Database.getInstance().dropConfigs();
+
+		var removedServer = new Server("192.168.0.1", 8080, "UTF-8");
+		Servers.getInstance().create(removedServer);
+		var serverB = new Server("10.0.0.2", 8081, "UTF-8");
+		Servers.getInstance().create(serverB);
+		var serverA = new Server("10.0.0.1", 8082, "UTF-8");
+		Servers.getInstance().create(serverA);
+		Servers.getInstance().delete(removedServer);
+
+		var portForServerA = new ListenPort(10080, ListenPort.TYPE.HTTP_PROXY);
+		portForServerA.setServerId(serverA.getId());
+		ListenPorts.getInstance().create(portForServerA);
+		ListenPorts.getInstance().create(new ListenPort(10443, ListenPort.TYPE.FORWARDER));
+		var portForMissingServer = new ListenPort(10022, ListenPort.TYPE.FORWARDER);
+		portForMissingServer.setServerId(999);
+		ListenPorts.getInstance().create(portForMissingServer);
+
+		Modifications.getInstance().create(new Modification(Modification.Direction.CLIENT_REQUEST, "/old", "/new",
+				Modification.Method.SIMPLE, serverB));
+		Modifications.getInstance()
+				.create(new Modification(Modification.Direction.ALL, "/all", "/any", Modification.Method.SIMPLE, null));
+
+		SSLPassThroughs.getInstance().create(new SSLPassThrough("example.com", SSLPassThrough.ALL_PORTS));
+
+		var expectedBody = """
+				{
+				  "listenPorts": [
+				    {
+				      "id": 1,
+				      "enabled": false,
+				      "ca_name": "PacketProxy CA",
+				      "port": 10022,
+				      "type": "FORWARDER",
+				      "server_id": -1
+				    },
+				    {
+				      "id": 2,
+				      "enabled": false,
+				      "ca_name": "PacketProxy CA",
+				      "port": 10080,
+				      "type": "HTTP_PROXY",
+				      "server_id": 1
+				    },
+				    {
+				      "id": 3,
+				      "enabled": false,
+				      "ca_name": "PacketProxy CA",
+				      "port": 10443,
+				      "type": "FORWARDER",
+				      "server_id": 0
+				    }
+				  ],
+				  "servers": [
+				    {
+				      "id": 1,
+				      "ip": "10.0.0.1",
+				      "port": 8082,
+				      "encoder": "UTF-8",
+				      "use_ssl": false,
+				      "resolved_by_dns": false,
+				      "resolved_by_dns6": false,
+				      "http_proxy": false,
+				      "comment": "",
+				      "specifiedByHostName": false
+				    },
+				    {
+				      "id": 2,
+				      "ip": "10.0.0.2",
+				      "port": 8081,
+				      "encoder": "UTF-8",
+				      "use_ssl": false,
+				      "resolved_by_dns": false,
+				      "resolved_by_dns6": false,
+				      "http_proxy": false,
+				      "comment": "",
+				      "specifiedByHostName": false
+				    }
+				  ],
+				  "modifications": [
+				    {
+				      "id": 1,
+				      "enabled": false,
+				      "server_id": 2,
+				      "direction": "CLIENT_REQUEST",
+				      "pattern": "/old",
+				      "method": "SIMPLE",
+				      "replaced": "/new"
+				    },
+				    {
+				      "id": 2,
+				      "enabled": false,
+				      "server_id": -1,
+				      "direction": "ALL",
+				      "pattern": "/all",
+				      "method": "SIMPLE",
+				      "replaced": "/any"
+				    }
+				  ],
+				  "sslPassThroughs": [
+				    {
+				      "id": 1,
+				      "enabled": true,
+				      "server_name": "example.com",
+				      "listen_port": -1
+				    }
+				  ]
+				}""";
+
+		var response = server.serve(mockSession(Method.GET, "/config", TOKEN, null));
+
+		assertEquals(Arrays.asList(Response.Status.OK, "text/html", "*", expectedBody),
+				Arrays.asList(response.getStatus(), response.getMimeType(),
+						response.getHeader("Access-Control-Allow-Origin"), readBody(response)));
+	}
+
+	@Test
+	public void serve_getConfig_returnsInternalErrorWhenConfigCannotBeBuilt(@TempDir Path tempDir) throws Exception {
+		Database.getInstance().openAt(tempDir.resolve("resources.sqlite3").toString());
+
+		var modification = new Modification(Modification.Direction.ALL, "/all", "/any", Modification.Method.SIMPLE,
+				null);
+		modification.setServerId(999);
+		Modifications.getInstance().create(modification);
+
+		var response = server.serve(mockSession(Method.GET, "/config", TOKEN, null));
+
+		assertEquals(Arrays.asList(Response.Status.INTERNAL_ERROR, "text/html", null, ""),
+				Arrays.asList(response.getStatus(), response.getMimeType(),
+						response.getHeader("Access-Control-Allow-Origin"), readBody(response)));
+	}
+
+	@Test
+	public void serve_getConfig_rejectsUnauthorizedToken() throws Exception {
+		var response = server.serve(mockSession(Method.GET, "/config", "wrong-token", null));
+
+		assertEquals(Response.Status.UNAUTHORIZED, response.getStatus());
 	}
 
 	private static IHTTPSession mockSession(Method method, String uri, String authorization, String postData)
