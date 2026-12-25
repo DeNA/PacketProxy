@@ -19,7 +19,8 @@ import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import java.nio.charset.StandardCharsets
-import java.text.SimpleDateFormat
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.regex.Pattern
 import packetproxy.model.Packet
@@ -28,7 +29,8 @@ import packetproxy.util.Logging.log
 
 class PacketDetailTool : AuthenticatedMCPTool() {
 
-  private val dateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'")
+  private val dateFormat =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC)
   private val gson = Gson()
 
   override val name = "get_packet_detail"
@@ -215,7 +217,7 @@ class PacketDetailTool : AuthenticatedMCPTool() {
     // Basic packet info
     result.addProperty("id", packet.id)
     result.addProperty("length", packet.decodedData.size)
-    result.addProperty("time", dateFormat.format(packet.date))
+    result.addProperty("time", dateFormat.format(packet.date.toInstant()))
     result.addProperty("resend", packet.resend)
     result.addProperty("modified", packet.modified)
     result.addProperty("type", packet.contentType)

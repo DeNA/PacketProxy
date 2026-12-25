@@ -15,6 +15,9 @@
  */
 package packetproxy.extensions.mcp.tools
 
+import java.time.Instant
+import java.util.Date
+import java.util.TimeZone
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import packetproxy.util.Logging
@@ -28,5 +31,43 @@ class LogToolTest {
 
     assertThat(entry).isNotNull
     assertThat(entry!!.message).isEqualTo("MCP Server started")
+  }
+
+  @Test
+  fun parseSince_readsZAsUtc() {
+    assertThat(LogTool().parseSince("2025-01-15T00:00:00Z"))
+      .isEqualTo(Instant.parse("2025-01-15T00:00:00Z"))
+  }
+
+  @Test
+  fun parseSince_readsOffsetAsThatInstant() {
+    assertThat(LogTool().parseSince("2025-01-15T09:00:00+09:00"))
+      .isEqualTo(Instant.parse("2025-01-15T00:00:00Z"))
+  }
+
+  @Test
+  fun parseSince_readsValueWithoutZoneAsLocalTime() {
+    withDefaultTimeZone("Asia/Tokyo") {
+      assertThat(LogTool().parseSince("2025-01-15T00:00:00"))
+        .isEqualTo(Instant.parse("2025-01-14T15:00:00Z"))
+    }
+  }
+
+  @Test
+  fun formatTimestamp_writesUtcWithZ() {
+    withDefaultTimeZone("Asia/Tokyo") {
+      assertThat(LogTool().formatTimestamp(Date.from(Instant.parse("2025-01-15T00:00:00Z"))))
+        .isEqualTo("2025-01-15T00:00:00Z")
+    }
+  }
+
+  private fun withDefaultTimeZone(id: String, block: () -> Unit) {
+    val saved = TimeZone.getDefault()
+    TimeZone.setDefault(TimeZone.getTimeZone(id))
+    try {
+      block()
+    } finally {
+      TimeZone.setDefault(saved)
+    }
   }
 }
