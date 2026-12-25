@@ -22,7 +22,8 @@ import packetproxy.model.*;
 public class ConfigSettingsWriter {
 
 	/**
-	 * @throws IllegalArgumentException 必須の配列が欠けている場合（DB は変更しない）
+	 * @throws IllegalArgumentException
+	 *             必須の配列が欠けている場合（DB は変更しない）
 	 */
 	public void applyFromJson(String json) throws Exception {
 		var daoHub = new Gson().fromJson(json, ConfigDaoHub.class);
