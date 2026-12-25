@@ -18,6 +18,8 @@ package packetproxy.encode;
 import static packetproxy.util.Logging.errWithStackTrace;
 
 import java.io.InputStream;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import packetproxy.http.Http;
 import packetproxy.http2.FramesBase;
 import packetproxy.http2.Http2;
@@ -31,6 +33,8 @@ public abstract class EncodeHTTPBase extends Encoder {
 	}
 
 	private HTTPVersion httpVersion;
+	// 応答をクライアント向けに変換せずに返すストリームの ID
+	private final Set<String> skipClientSideEncodeStreamIds = ConcurrentHashMap.newKeySet();
 	private FramesBase http2;
 	private Http3 http3;
 	private String requestMethod = "";
@@ -189,10 +193,15 @@ public abstract class EncodeHTTPBase extends Encoder {
 			input_data = http3.decodeClientRequest(input_data);
 		}
 		Http http = Http.create(input_data);
+		if (this.httpVersion == HTTPVersion.HTTP1) {
+
+			// HTTP/1 にはストリーム ID が無く、一度に1つのリクエストしか扱わないため、最新のリクエストの設定だけを残す
+			skipClientSideEncodeStreamIds.clear();
+		}
 		Http decodedHttp = http;
 		if (http.getFirstHeader("X-PacketProxy-Skip-ClientSideEncode").contains("true")) {
 
-			encode_mode = 1;
+			skipClientSideEncodeStreamIds.add(getStreamId(http));
 		} else {
 
 			decodedHttp = decodeClientRequestHttp(http);
@@ -248,7 +257,7 @@ public abstract class EncodeHTTPBase extends Encoder {
 			http = Http.create(input_data);
 		}
 		Http encodedHttp = http;
-		if (encode_mode == 0) {
+		if (!skipClientSideEncodeStreamIds.contains(getStreamId(http))) {
 
 			encodedHttp = encodeServerResponseHttp(http);
 		}
@@ -381,6 +390,14 @@ public abstract class EncodeHTTPBase extends Encoder {
 
 			super.setGroupId(packet);
 		}
+	}
+
+	private String getStreamId(Http http) {
+		return switch (httpVersion) {
+			case HTTP1 -> "";
+			case HTTP2 -> http.getFirstHeader("X-PacketProxy-HTTP2-Stream-Id");
+			case HTTP3 -> http.getFirstHeader("x-packetproxy-http3-stream-id");
+		};
 	}
 
 	protected abstract Http decodeServerResponseHttp(Http inputHttp) throws Exception;
