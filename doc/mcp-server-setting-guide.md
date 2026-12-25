@@ -57,7 +57,7 @@ MCP サーバーは、同じマシンからの要求だけを受け付けます�
 次のコマンドで登録します。
 
 ```bash
-claude mcp add --env PACKETPROXY_ACCESS_TOKEN=<アクセストークン> packetproxy \
+claude mcp add packetproxy --env PACKETPROXY_ACCESS_TOKEN=<アクセストークン> \
   -- node /path/to/PacketProxy/scripts/mcp-http-bridge.js
 ```
 
