@@ -199,6 +199,38 @@ application {
   mainClass = "packetproxy.PacketProxy"
 }
 
+tasks.register('ctlStartScripts', org.gradle.jvm.application.tasks.CreateStartScripts) {
+  applicationName = 'packetproxyctl'
+  mainClass = 'packetproxy.ctl.MainKt'
+  classpath = tasks.startScripts.classpath
+  outputDir = layout.buildDirectory.dir('ctl-scripts').get().asFile
+  // A short-lived command: fast JIT and serial GC shorten its start-up.
+  defaultJvmOpts = [
+    '-XX:TieredStopAtLevel=1',
+    '-XX:+UseSerialGC'
+  ]
+}
+
+distributions {
+  main {
+    contents {
+      from(tasks.named('ctlStartScripts')) {
+        into 'bin'
+      }
+    }
+  }
+}
+
+tasks.register('server', JavaExec) {
+  group = 'application'
+  description = 'Runs PacketProxy with the API server enabled'
+  mainClass = 'packetproxy.PacketProxy'
+  classpath = sourceSets.main.runtimeClasspath
+  dependsOn 'installDist'
+  // Not in args: --args on the command line replaces the args list, and --server must stay.
+  argumentProviders.add({ ['--server'] } as org.gradle.process.CommandLineArgumentProvider)
+}
+
 def shell(String command) {
   ["sh", "-c", command].execute().waitForProcessOutput(System.out, System.err)
 }

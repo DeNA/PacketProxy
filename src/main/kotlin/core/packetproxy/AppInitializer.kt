@@ -13,16 +13,19 @@ import packetproxy.util.Logging
 
 object AppInitializer {
   private var isGulp = false // Gulp modeか否か
+  private var isServer = false // Server modeか否か
   private var settingsPath = "" // 設定用JSONのファイルpath
 
   private var coreInitialized = false
   private var gulpInitialized = false
+  private var serverInitialized = false
   private var componentsInitialized = false
 
   @JvmStatic
-  fun setArgs(isGulp: Boolean, settingsPath: String?) {
+  fun setArgs(isGulp: Boolean, settingsPath: String?, isServer: Boolean) {
     this.isGulp = isGulp
     this.settingsPath = settingsPath ?: ""
+    this.isServer = isServer
   }
 
   /** GUI / CLI(Gulp) に関連なく最初に実行するべき初期化を一度のみ実行する */
@@ -32,7 +35,7 @@ object AppInitializer {
 
     // ログ機能のエラーについては標準エラー出力への出力を行い終了する
     try {
-      Logging.init(isGulp)
+      Logging.init(isGulp, useGuiLog = !isGulp && !isServer)
     } catch (e: Exception) {
       System.err.println("[FATAL ERROR]: Logging.init(), exit 1")
       System.err.println(e.message)
@@ -56,6 +59,18 @@ object AppInitializer {
     initPackets()
 
     gulpInitialized = true
+  }
+
+  /** Server mode 専用の初期化を一度のみ実行 GUI を使わないため、CLI(Gulp) と同じくデータベースと履歴だけを開く */
+  @JvmStatic
+  fun initServer() {
+    check(isServer) { "initServer() is for server mode only !" }
+    check(!serverInitialized) { "initServer() has already been done !" }
+
+    initDatabase()
+    initPackets()
+
+    serverInitialized = true
   }
 
   private fun initDatabase() {
